@@ -350,7 +350,7 @@ export const assessmentEngine = {
       }
       
       // Start scan operation
-      await storage.updateBrand(brandId, { scanStatus: "running:0/1" });
+      await storage.updateBrand(brandId, { scanStatus: "running" });
       console.log(`Starting full scan for brand ${brandId} (${brand.domain})`);
 
       const brandName = getBrandDisplayName(brand);
