@@ -18,8 +18,8 @@ import {
   isFakeAiEnabled,
   maybeThrowFakeAiError,
 } from "./services/fake-ai";
-import { PolarAngleAxis } from "recharts";
 import { pool } from "./db";
+import { LOCK_NAMESPACE } from "./utils/db-helper";
 
 const VALID_PROMPT_TYPES = ["awareness", "consideration", "commercial"];
 const BATCH_SIZE = 5;
@@ -338,16 +338,14 @@ export const assessmentEngine = {
     if (!brand) throw new Error(`Brand ${brandId} not found`);
     // Advisory lock to ensure one scan at a time per brand
     const lockDbClient = await pool.connect();
-    const lockNamespace = 1;
     try {
       const { rows } = await lockDbClient.query(
-        "SELECT pg_try_advisory_lock($1::int, $2::int)",
-        [lockNamespace, brandId]
+        "SELECT pg_try_advisory_lock($1::int, $2::int) as acquired",
+        [LOCK_NAMESPACE.BRAND_SCAN, brandId]
       );
       if (!rows[0].acquired) {
         // Skip if lock held by other session
         console.log(`Full scan already active for brand ${brandId}, skipping`)
-        lockDbClient.release(true)
         return;
       }
       

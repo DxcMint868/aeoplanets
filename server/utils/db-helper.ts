@@ -25,3 +25,7 @@ export function getPool(connectionString: string, maxConnections?: number): Pool
     ...(sslConfig && { ssl: sslConfig })
   });
 }
+
+export const LOCK_NAMESPACE = { 
+  BRAND_SCAN: 1,
+}
