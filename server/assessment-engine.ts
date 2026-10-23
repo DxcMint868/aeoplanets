@@ -18,6 +18,8 @@ import {
   isFakeAiEnabled,
   maybeThrowFakeAiError,
 } from "./services/fake-ai";
+import { PolarAngleAxis } from "recharts";
+import { pool } from "./db";
 
 const VALID_PROMPT_TYPES = ["awareness", "consideration", "commercial"];
 const BATCH_SIZE = 5;
@@ -334,139 +336,158 @@ export const assessmentEngine = {
   ): Promise<void> {
     const brand = await storage.getBrand(brandId);
     if (!brand) throw new Error(`Brand ${brandId} not found`);
-
-    await storage.updateBrand(brandId, { scanStatus: "running:0/1" });
-    console.log(`Starting full scan for brand ${brandId} (${brand.domain})`);
-
-    const brandName = getBrandDisplayName(brand);
-    const competitors = brand.competitors || [];
-    const companyName = brand.companyName;
-    const fullContext = buildBrandContext(brand);
-    const minimalContext = buildMinimalContext(brand);
-
+    // Advisory lock to ensure one scan at a time per brand
+    const lockDbClient = await pool.connect();
+    const lockNamespace = 1;
     try {
-      const visibilityRuns: InsertVisibilityRun[] = [];
+      const { rows } = await lockDbClient.query(
+        "SELECT pg_try_advisory_lock($1::int, $2::int)",
+        [lockNamespace, brandId]
+      );
+      if (!rows[0].acquired) {
+        // Skip if lock held by other session
+        console.log(`Full scan already active for brand ${brandId}, skipping`)
+        lockDbClient.release(true)
+        return;
+      }
+      
+      // Start scan operation
+      await storage.updateBrand(brandId, { scanStatus: "running:0/1" });
+      console.log(`Starting full scan for brand ${brandId} (${brand.domain})`);
 
-      const activeQuestions = await storage.getActiveUserQuestionsByBrand(brandId);
+      const brandName = getBrandDisplayName(brand);
+      const competitors = brand.competitors || [];
+      const companyName = brand.companyName;
+      const fullContext = buildBrandContext(brand);
+      const minimalContext = buildMinimalContext(brand);
 
-      if (activeQuestions.length > 0) {
-        const totalQuestions = activeQuestions.length;
-        console.log(`Running ${totalQuestions} user questions for brand ${brandId} in batches of ${BATCH_SIZE}`);
+      try {
+        const visibilityRuns: InsertVisibilityRun[] = [];
 
-        const questionResults = await processBatch(
-          activeQuestions,
-          BATCH_SIZE,
-          async (uq) => {
-            const isBrandQuestion = uq.questionCategory === "brand_sentiment";
-            const context = isBrandQuestion ? fullContext : minimalContext;
-            const results = await runPromptAcrossModels(uq.question, brandName, competitors, companyName, context, { userId: brand.userId, brandId, feature: "visibility_scan" as const, source });
-            const promptType = VALID_PROMPT_TYPES.includes(uq.questionType || "") ? uq.questionType! : "consideration";
-            return { uq, results, promptType };
-          },
-          async (completed, total) => {
-            await storage.updateBrand(brandId, { scanStatus: `running:${completed}/${total}` });
-            console.log(`Brand ${brandId}: completed ${completed}/${total} questions`);
-          }
-        );
+        const activeQuestions = await storage.getActiveUserQuestionsByBrand(brandId);
 
-        for (const [i, qr] of questionResults.entries()) {
-          if (qr.status === "fulfilled") {
-            const { uq, results, promptType } = qr.value;
-            for (const result of results) {
-              visibilityRuns.push({
-                brandId,
-                trackedTermId: uq.trackedTermId,
-                userQuestionId: uq.id,
-                promptText: uq.question,
-                promptType,
-                modelId: result.modelId,
-                appeared: result.appeared,
-                position: result.position,
-                sentiment: result.sentiment,
-                competitorsMentioned: result.competitorsMentioned,
-                citationPresent: result.citationPresent,
-                rawResponse: result.rawResponse,
-              });
+        if (activeQuestions.length > 0) {
+          const totalQuestions = activeQuestions.length;
+          console.log(`Running ${totalQuestions} user questions for brand ${brandId} in batches of ${BATCH_SIZE}`);
+
+          const questionResults = await processBatch(
+            activeQuestions,
+            BATCH_SIZE,
+            async (uq) => {
+              const isBrandQuestion = uq.questionCategory === "brand_sentiment";
+              const context = isBrandQuestion ? fullContext : minimalContext;
+              const results = await runPromptAcrossModels(uq.question, brandName, competitors, companyName, context, { userId: brand.userId, brandId, feature: "visibility_scan" as const, source });
+              const promptType = VALID_PROMPT_TYPES.includes(uq.questionType || "") ? uq.questionType! : "consideration";
+              return { uq, results, promptType };
+            },
+            async (completed, total) => {
+              await storage.updateBrand(brandId, { scanStatus: `running:${completed}/${total}` });
+              console.log(`Brand ${brandId}: completed ${completed}/${total} questions`);
             }
-          } else {
-            console.error(`LLM call failed for question ${activeQuestions[i].id} (brand ${brandId}):`, qr.reason);
-          }
-        }
-      } else {
-        console.log(`No user questions found — falling back to prompt builder for brand ${brandId}`);
-        const promptBatches = buildPrompts(brand);
+          );
 
-        const batchResults = await processBatch(
-          promptBatches,
-          BATCH_SIZE,
-          async (batch) => {
-            const results = await runPromptAcrossModels(batch.promptText, brandName, competitors, companyName, fullContext, { userId: brand.userId, brandId, feature: "visibility_scan" as const, source });
-            return { batch, results };
-          },
-          async (completed, total) => {
-            await storage.updateBrand(brandId, { scanStatus: `running:${completed}/${total}` });
-            console.log(`Brand ${brandId}: completed ${completed}/${total} prompt batches`);
-          }
-        );
-
-        for (const [i, br] of batchResults.entries()) {
-          if (br.status === "fulfilled") {
-            const { batch, results } = br.value;
-            for (const result of results) {
-              visibilityRuns.push({
-                brandId,
-                promptText: batch.promptText,
-                promptType: batch.promptType,
-                modelId: result.modelId,
-                appeared: result.appeared,
-                position: result.position,
-                sentiment: result.sentiment,
-                competitorsMentioned: result.competitorsMentioned,
-                citationPresent: result.citationPresent,
-                rawResponse: result.rawResponse,
-              });
+          for (const [i, qr] of questionResults.entries()) {
+            if (qr.status === "fulfilled") {
+              const { uq, results, promptType } = qr.value;
+              for (const result of results) {
+                visibilityRuns.push({
+                  brandId,
+                  trackedTermId: uq.trackedTermId,
+                  userQuestionId: uq.id,
+                  promptText: uq.question,
+                  promptType,
+                  modelId: result.modelId,
+                  appeared: result.appeared,
+                  position: result.position,
+                  sentiment: result.sentiment,
+                  competitorsMentioned: result.competitorsMentioned,
+                  citationPresent: result.citationPresent,
+                  rawResponse: result.rawResponse,
+                });
+              }
+            } else {
+              console.error(`LLM call failed for question ${activeQuestions[i].id} (brand ${brandId}):`, qr.reason);
             }
-          } else {
-            console.error(`LLM batch failed for prompt "${promptBatches[i].promptText.slice(0, 50)}..." (brand ${brandId}):`, br.reason);
+          }
+        } else {
+          console.log(`No user questions found — falling back to prompt builder for brand ${brandId}`);
+          const promptBatches = buildPrompts(brand);
+
+          const batchResults = await processBatch(
+            promptBatches,
+            BATCH_SIZE,
+            async (batch) => {
+              const results = await runPromptAcrossModels(batch.promptText, brandName, competitors, companyName, fullContext, { userId: brand.userId, brandId, feature: "visibility_scan" as const, source });
+              return { batch, results };
+            },
+            async (completed, total) => {
+              await storage.updateBrand(brandId, { scanStatus: `running:${completed}/${total}` });
+              console.log(`Brand ${brandId}: completed ${completed}/${total} prompt batches`);
+            }
+          );
+
+          for (const [i, br] of batchResults.entries()) {
+            if (br.status === "fulfilled") {
+              const { batch, results } = br.value;
+              for (const result of results) {
+                visibilityRuns.push({
+                  brandId,
+                  promptText: batch.promptText,
+                  promptType: batch.promptType,
+                  modelId: result.modelId,
+                  appeared: result.appeared,
+                  position: result.position,
+                  sentiment: result.sentiment,
+                  competitorsMentioned: result.competitorsMentioned,
+                  citationPresent: result.citationPresent,
+                  rawResponse: result.rawResponse,
+                });
+              }
+            } else {
+              console.error(`LLM batch failed for prompt "${promptBatches[i].promptText.slice(0, 50)}..." (brand ${brandId}):`, br.reason);
+            }
           }
         }
-      }
 
-      if (visibilityRuns.length > 0) {
-        await storage.bulkCreateVisibilityRuns(visibilityRuns);
-        console.log(`Stored ${visibilityRuns.length} visibility runs for brand ${brandId}`);
-      } else {
-        console.error(`WARNING: Brand ${brandId} scan produced ZERO visibility runs — all LLM calls may have failed`);
-      }
-
-      await storage.updateBrand(brandId, { scanStatus: "running:analyzing" });
-      console.log(`Brand ${brandId}: starting analysis phase (perception, coverage, readability)`);
-
-      const analysisResults = await Promise.allSettled([
-        perceptionAnalyzer.analyze(brandId, source),
-        coverageAnalyzer.analyze(brandId, source),
-        readabilityAuditor.audit(brandId, source),
-      ]);
-      for (const [i, result] of analysisResults.entries()) {
-        if (result.status === "rejected") {
-          if (isAiUsageCapExceededError(result.reason)) throw result.reason;
-          const names = ["perceptionAnalyzer", "coverageAnalyzer", "readabilityAuditor"];
-          console.error(`${names[i]} failed for brand ${brandId}:`, result.reason);
+        if (visibilityRuns.length > 0) {
+          await storage.bulkCreateVisibilityRuns(visibilityRuns);
+          console.log(`Stored ${visibilityRuns.length} visibility runs for brand ${brandId}`);
+        } else {
+          console.error(`WARNING: Brand ${brandId} scan produced ZERO visibility runs — all LLM calls may have failed`);
         }
+
+        await storage.updateBrand(brandId, { scanStatus: "running:analyzing" });
+        console.log(`Brand ${brandId}: starting analysis phase (perception, coverage, readability)`);
+
+        const analysisResults = await Promise.allSettled([
+          perceptionAnalyzer.analyze(brandId, source),
+          coverageAnalyzer.analyze(brandId, source),
+          readabilityAuditor.audit(brandId, source),
+        ]);
+        for (const [i, result] of analysisResults.entries()) {
+          if (result.status === "rejected") {
+            if (isAiUsageCapExceededError(result.reason)) throw result.reason;
+            const names = ["perceptionAnalyzer", "coverageAnalyzer", "readabilityAuditor"];
+            console.error(`${names[i]} failed for brand ${brandId}:`, result.reason);
+          }
+        }
+
+        console.log(`Brand ${brandId}: estimating search volumes for new questions`);
+        await estimateSearchVolumes(brandId, brand, source);
+
+        console.log(`Brand ${brandId}: extracting discovered competitors`);
+        await extractDiscoveredCompetitors(brandId, source);
+
+        await storage.updateBrand(brandId, { scanStatus: "completed" });
+        console.log(`Full scan completed for brand ${brandId}`);
+      } catch (err) {
+        console.error(`Full scan failed for brand ${brandId}:`, err);
+        await storage.updateBrand(brandId, { scanStatus: "idle" });
+        throw err;
       }
-
-      console.log(`Brand ${brandId}: estimating search volumes for new questions`);
-      await estimateSearchVolumes(brandId, brand, source);
-
-      console.log(`Brand ${brandId}: extracting discovered competitors`);
-      await extractDiscoveredCompetitors(brandId, source);
-
-      await storage.updateBrand(brandId, { scanStatus: "completed" });
-      console.log(`Full scan completed for brand ${brandId}`);
-    } catch (err) {
-      console.error(`Full scan failed for brand ${brandId}:`, err);
-      await storage.updateBrand(brandId, { scanStatus: "idle" });
-      throw err;
+    } finally {
+      // Release advisory lock
+      lockDbClient.release(true);
     }
   },
 
