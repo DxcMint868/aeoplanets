@@ -2308,11 +2308,8 @@ Rules:
           await mod.assessmentEngine.runFullScan(id);
         } catch (err) {
           console.error(`Scan failed for brand ${id}:`, err);
-          await storage.updateBrand(id, { scanStatus: 'idle' });
           throw err;
         }
-      }, async () => {
-        await storage.updateBrand(id, { scanStatus: 'running' });
       });
 
       res.status(202).json({ message: "Scan started", scanStatus: 'running' });
