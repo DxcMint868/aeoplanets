@@ -42,6 +42,21 @@ This project is indexed by GitNexus as **Aeostarsinsight** (5503 symbols, 13590 
 
 <!-- gitnexus:end -->
 
+## Guided Backend Apprenticeship — Read Before Course Work
+
+Min is the learner; agents prepare reproducible incidents and coach, **not auto-fix**.
+For course/lab work, first read these external Obsidian vault notes in order:
+1. `~/projects/aeoplanets/01 Agent Handoff.md` — coaching and spoiler rules.
+2. `~/projects/aeoplanets/02 Progress Ledger.md` — current episode/checkpoint/hints.
+3. `~/projects/aeoplanets/09 Session Log.md` — verified work and next action.
+4. Current incident brief and `~/projects/aeoplanets/03 Lab Runbook.md`.
+
+Course map: `~/projects/aeoplanets/00 Course Home.md`.
+Portable entry/runbook: `labs/README.md` and `labs/c01e01/README.md`.
+If the external vault is absent, report that; do not invent progress or overwrite
+learner work. Future sessions must update the ledger/log, preserve hint gating,
+and not launch other agent sessions unless asked. Planned episodes are not yet labs.
+
 ## Knowledge Persistence (all agent sessions)
 
 Any agent session that discovers durable project knowledge — verified API behavior, integration quirks, conventions, decisions and their rationale — MUST append a dated one-line entry to the **Project Knowledge Log** section at the end of this file before ending the session, and write the full finding into a dedicated `docs/NN-*.md` file when it deserves more than one line. Entries are append-only: never delete or rewrite existing ones. Never record secrets, credentials, or customer-specific data.
@@ -62,6 +77,10 @@ Any agent session that discovers durable project knowledge — verified API beha
 - 2026-09-29 FAKE_AI stress mode (branch `feature/fake-ai-stress-mode`, docs/09): `FAKE_AI=1` swaps every AI provider call for `setTimeout` delay + deterministic schema-valid fixtures (`server/services/fake-ai.ts`, never imports SDKs). Visibility fakes run through the real `extractInfo`; tickets reuse rule-based fallback; reports keep real metrics; weakness refreshes still write `ai_cache`. Bypasses `executeAiCall` (no usage rows/quota burn). Knobs: `FAKE_AI_DELAY_MS` (default 120), `MIN/MAX_MS` range, `FAKE_AI_ERROR_RATE` chaos. Keyless-safe except OpenAI SDK constructor throws without key — volume route fakes before constructing. GoogleGenAI constructor tolerates missing key. `npx tsc` error set identical before/after; unit suite 189/189 incl. 16 new fake-ai tests. Fake rows identifiable via `FAKE_AI` marker + `*.example.com` domains.
 - 2026-09-29 FAKE_AI stress driver (`npm run stress:fake`, scripts/fake-ai-stress.ts): concurrent hammer of scan/daily/news/reports/fixtures with per-op latency stats; refuses unless FAKE_AI=1; chaos-marked failures counted separately; optional `fullscan` op runs real end-to-end scans via DATABASE_URL + --brand-ids. Soak: 1000/1000 ops, 0 fails, ~2100 ops/s at 16 concurrency. `npx tsc` now 50 errors (was 51 — fixed own Set-spread in fake-ai test; rest pre-existing); unit suite 193/193. Local PG on 5432 requires unknown SCRAM password — DB-backed integration/fullscan verification not possible on this machine.
 
+- 2026-10-22 Backend apprenticeship C01E01 prepared without application edits: isolated PostgreSQL + two-process real-engine reproduction repeatedly yields baseline 4 / competing same-brand 8 visibility rows; different-brand concurrency controls pass. HTTP/billing excluded. Lab/runbook in `labs/`, verification in `docs/10-backend-apprenticeship-lab.md`; spoiler-gated course continuity vault at `~/projects/aeoplanets` (outside Git).
+
+- 2026-10-22 Course usability convention: keep generated episode evidence/logs beside its source in `labs/c01e01/` (individually Git-ignored), not a separate hidden `.lab/` tree; Min prefers a single navigable episode folder.
+
 ## Project Docs Index
 
 - `docs/01-architecture-overview.md` — system architecture
@@ -72,3 +91,4 @@ Any agent session that discovers durable project knowledge — verified API beha
 - `docs/07-openai-search-model-migration.md` — OpenAI search model migration
 - `docs/08-perplexity-agent-api-probe.md` — measured Perplexity Agent API record: endpoint, request/response schema, usage→TokenUsage mapping, tool-cost semantics, pricing implications
 - `docs/09-fake-ai-stress-mode.md` — FAKE_AI zero-token harness: env knobs, per-feature coverage, what stays real, verification record
+- `docs/10-backend-apprenticeship-lab.md` — course continuity, C01E01 verified lab boundary and setup record

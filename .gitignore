@@ -12,3 +12,6 @@ vite.config.ts.*
 .playwright-mcp/
 .claude/skills/gitnexus/
 CLAUDE.md
+labs/c01e01/evidence.json
+labs/c01e01/*.log
+labs/c01e01/controller.lock
