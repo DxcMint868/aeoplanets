@@ -9,7 +9,7 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build \
     && npm prune --omit=dev --no-audit --no-fund \
-    && node -e "require.resolve('pg')"
+    && node -e "require.resolve('pg'); require.resolve('redis')"
 
 FROM ${NODE_BASE_IMAGE} AS runtime
 RUN apk upgrade --no-cache \

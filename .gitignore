@@ -15,3 +15,6 @@ CLAUDE.md
 labs/c01e01/evidence.json
 labs/c01e01/*.log
 labs/c01e01/controller.lock
+labs/c01e02/evidence.json
+labs/c01e02/*.log
+labs/c01e02/controller.lock

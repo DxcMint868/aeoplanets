@@ -18,6 +18,7 @@ import { getUtcCycleWindow } from "../ai-usage/cycle";
 import { hashAiJobModelProfile } from "./profile";
 import { invalidateAiCostEstimation } from "../ai-cost-estimation";
 import { aiJobAccountLockQuery } from "./account-lock";
+import { AiJobInFlightError } from "./in-flight";
 import {
   canonicalizeExpectedMeters,
   expectedMeterFromUsage,
@@ -38,6 +39,12 @@ export interface ReserveAiJobInput {
   entryMeters?: ExpectedMeter[];
   reservedCostMicroUsd: number;
   maxOvershootCostMicroUsd: number;
+  /**
+   * Reject instead of queueing when this owner already holds a live reservation
+   * for the same feature and brand. Defaults to true whenever a brand is given:
+   * brand-scoped AI work is single-flight per brand and feature.
+   */
+  singleFlight?: boolean;
 }
 
 type AiJobReservationDatabase = PgDatabase<any, any, any>;
@@ -115,6 +122,45 @@ export async function reserveAiJob(
         lte(aiJobs.expiresAt, now),
       ))
       .returning({ id: aiJobs.id });
+
+    // Single-flight: the account lock above only orders these requests, it does
+    // not deduplicate them. Refuse a second live job for the same brand+feature
+    // before any budget is held, so duplicates never reach the runner.
+    const brandId = input.brandId ?? null;
+    const singleFlight = input.singleFlight ?? brandId !== null;
+    if (singleFlight && brandId !== null) {
+      const [inFlight] = await transaction.select({
+        id: aiJobs.id,
+        createdAt: aiJobs.createdAt,
+        expiresAt: aiJobs.expiresAt,
+      })
+        .from(aiJobs)
+        .where(and(
+          eq(aiJobs.accountOwnerId, input.accountOwnerId),
+          eq(aiJobs.feature, input.feature),
+          eq(aiJobs.brandId, brandId),
+          eq(aiJobs.status, "reserved"),
+          gt(aiJobs.expiresAt, now),
+        ))
+        .orderBy(aiJobs.createdAt)
+        .limit(1);
+
+      if (inFlight) {
+        console.log("[ai-job-reservation] rejected in-flight duplicate", {
+          accountOwnerId: input.accountOwnerId,
+          feature: input.feature,
+          brandId,
+          existingJobId: inFlight.id,
+        });
+        throw new AiJobInFlightError({
+          jobId: inFlight.id,
+          feature: input.feature,
+          brandId,
+          startedAt: inFlight.createdAt.toISOString(),
+          expiresAt: inFlight.expiresAt.toISOString(),
+        });
+      }
+    }
 
     let usage: AiUsageCapStatus;
 

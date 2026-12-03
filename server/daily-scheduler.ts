@@ -8,6 +8,7 @@ import { coverageAnalyzer } from "./coverage-analyzer";
 import { readabilityAuditor } from "./readability-auditor";
 import type { InsertVisibilityRun } from "@shared/schema";
 import { isAiUsageCapExceededError } from "./services/ai-usage/cap";
+import { isAiJobInFlightError } from "./services/ai-jobs/in-flight";
 import { runScheduledAiJob } from "./services/ai-jobs/admission";
 
 const VALID_PROMPT_TYPES = ["awareness", "consideration", "commercial"];
@@ -185,8 +186,13 @@ async function runDailyChecks(): Promise<void> {
           }
         });
       } catch (error) {
-        if (!isAiUsageCapExceededError(error)) throw error;
-        console.log(`Daily: visibility scan blocked by AI quota for brand ${brand.id}`);
+        if (isAiJobInFlightError(error)) {
+          console.log(`Daily: visibility scan already in flight for brand ${brand.id} (job ${error.job.jobId}), skipping`);
+        } else if (!isAiUsageCapExceededError(error)) {
+          throw error;
+        } else {
+          console.log(`Daily: visibility scan blocked by AI quota for brand ${brand.id}`);
+        }
       }
 
       await changeMonitor.detectChanges(brand.id);

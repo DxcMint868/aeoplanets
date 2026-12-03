@@ -45,6 +45,9 @@ import {
   ensureAiJobReservation,
   registerAiJobBackgroundWork,
 } from "./services/ai-jobs/admission";
+import {
+  sendAiJobInFlightError,
+} from "./services/ai-jobs/in-flight";
 import type { AiFeature } from "./services/ai-usage";
 import {
   GEMINI_GROUNDED_PROMPT_METER,
@@ -66,6 +69,7 @@ import {
   isFakeAiEnabled,
   maybeThrowFakeAiError,
 } from "./services/fake-ai";
+import { withAuthedIdempotency } from "./middlewares/idempotency";
 
 function getUserId(req: Request): string {
   return getLocalUserId(req);
@@ -2275,7 +2279,7 @@ Rules:
   });
 
   // ============= SCAN ROUTES (stubs) =============
-  app.post('/api/brands/:id/scan', isAuthenticated, ensureAiJobAdmission, async (req, res) => {
+  app.post('/api/brands/:id/scan', isAuthenticated, ensureAiJobAdmission, withAuthedIdempotency, async (req, res) => {
     try {
       const id = parseInt(req.params.id);
       const brand = await storage.getBrand(id);
@@ -2314,6 +2318,7 @@ Rules:
 
       res.status(202).json({ message: "Scan started", scanStatus: 'running' });
     } catch (error) {
+      if (sendAiJobInFlightError(res, error)) return;
       if (sendAiUsageCapError(res, error)) return;
       console.error("Error starting scan:", error);
       res.status(500).json({ message: "Failed to start scan" });

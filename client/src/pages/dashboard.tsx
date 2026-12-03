@@ -30,7 +30,7 @@ import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
-import { getApiErrorMessage, isAiUsageCapError } from "@/lib/apiError";
+import { getApiErrorMessage, isAiJobInFlightError, isAiUsageCapError } from "@/lib/apiError";
 import { Badge } from "@/components/ui/badge";
 import { useSubscription } from "@/hooks/useSubscription";
 import type { Brand, VisibilityRun, UserQuestion } from "@shared/schema";
@@ -43,6 +43,7 @@ import {
   defaultYAxisProps,
   chartColors,
 } from "@/lib/chart-theme";
+import { clearIdempotencyState, getIdempotencyState, IdempotencyRequestType } from "@/lib/idempotency";
 
 function TrialCountdownBanner({ trialEnd, isInTrial }: { trialEnd: string | null; isInTrial: boolean }) {
   if (!trialEnd) return null;
@@ -310,9 +311,9 @@ function StagePieChart({ appeared, total, color, size = 100 }: { appeared: numbe
   const missed = total - appeared;
   const data = total > 0
     ? [
-        { name: "Appeared", value: appeared },
-        { name: "Missed", value: missed },
-      ]
+      { name: "Appeared", value: appeared },
+      { name: "Missed", value: missed },
+    ]
     : [{ name: "Empty", value: 1 }];
   const rate = total > 0 ? Math.round((appeared / total) * 100) : 0;
 
@@ -1418,13 +1419,26 @@ export default function Dashboard() {
 
   const rescanMutation = useMutation({
     mutationFn: async () => {
-      await apiRequest("POST", `/api/brands/${brandId}/scan`);
+      const { idempotencyKey } = await getIdempotencyState(IdempotencyRequestType.ManualVisibilityScan, [brandId?.toString()])
+      await apiRequest("POST", `/api/brands/${brandId}/scan`, undefined, idempotencyKey);
     },
     onSuccess: () => {
       toast({ title: "Rescan started", description: "All user questions are being re-processed across ChatGPT, Claude, Gemini, and Perplexity. This may take a few minutes." });
       queryClient.invalidateQueries({ queryKey: ["/api/brands"] });
+      clearIdempotencyState(IdempotencyRequestType.ManualVisibilityScan, [brandId?.toString()])
     },
     onError: (error: unknown) => {
+      if (isAiJobInFlightError(error)) {
+        // A scan is already running for this brand: attach to it instead of
+        // starting another one, and drop the key so the next click is new intent.
+        toast({
+          title: "Scan already running",
+          description: getApiErrorMessage(error, "This brand already has a scan in progress."),
+        });
+        queryClient.invalidateQueries({ queryKey: ["/api/brands"] });
+        clearIdempotencyState(IdempotencyRequestType.ManualVisibilityScan, [brandId?.toString()])
+        return;
+      }
       toast({
         title: isAiUsageCapError(error) ? "AI allowance reached" : "Rescan failed",
         description: getApiErrorMessage(error, "Could not start the rescan. Please try again."),

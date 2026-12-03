@@ -1,44 +1,45 @@
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **Aeostarsinsight** (5503 symbols, 13590 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **aeoplanets** (6542 symbols, 17196 relationships, 349 execution flows).
 
-> If any GitNexus tool warns the index is stale, run `npx gitnexus analyze` in terminal first.
+> Index stale? Run `node .gitnexus/run.cjs analyze --index-only` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? Bootstrap with `npx`, `bunx`, or `pnpm dlx` — e.g. `bunx gitnexus@latest analyze` (npm 11 npx crash; #1939).
 
 ## Always Do
 
-- **MUST run impact analysis before editing any symbol.** Before modifying a function, class, or method, run `gitnexus_impact({target: "symbolName", direction: "upstream"})` and report the blast radius (direct callers, affected processes, risk level) to the user.
-- **MUST run `gitnexus_detect_changes()` before committing** to verify your changes only affect expected symbols and execution flows.
-- **MUST warn the user** if impact analysis returns HIGH or CRITICAL risk before proceeding with edits.
-- When exploring unfamiliar code, use `gitnexus_query({query: "concept"})` to find execution flows instead of grepping. It returns process-grouped results ranked by relevance.
-- When you need full context on a specific symbol — callers, callees, which execution flows it participates in — use `gitnexus_context({name: "symbolName"})`.
+- **MUST run impact before editing.** Use `impact({target: "symbolName", direction: "upstream"})` or `node .gitnexus/run.cjs impact "symbolName" --direction upstream --repo .`; report callers, processes, and risk. Never substitute grep for graph analysis.
+- **MUST analyze graph changes before committing.** Use `detect_changes({scope: "all"})` (MCP) or `node .gitnexus/run.cjs detect-changes --scope all --repo .` (CLI fallback). `partial: true` or `truncated: true` is not a clean check — a zero means unseen, not unaffected; re-run it. For regression review: `detect_changes({scope: "compare", base_ref: "main"})` or `node .gitnexus/run.cjs detect-changes --scope compare --base-ref "main" --repo .`.
+- MUST warn on HIGH/CRITICAL `risk` pre-edit; never use `riskSharedAxes` to waive a HIGH/CRITICAL `risk` warning. Compare File/symbol: MCP File omits axes; Graph-RAG expands File.
+- **MUST treat `risk: UNKNOWN` as unresolved, not as low.** An empty caller set is not evidence the symbol is unused — it can also mean the callers are not resolvable by the index (plain-object property access, dynamic dispatch, cross-language calls). `impact` pairs `UNKNOWN` with a `riskNote` saying so. Confirm with a text search before treating the symbol as safe to change or delete; do not proceed on the strength of a zero.
+- **MUST use `query({search_query: "concept"})` for concepts/flows, `context({name: "symbolName"})` for a named symbol, or `impact` for blast radius, on read-only callers, dependencies, imports, or execution flow.** Graph first; text search only for empty/`UNKNOWN`/literals.
+- For security review, `explain({target: "fileOrSymbol"})` lists taint findings (source→sink flows; needs `analyze --pdg`).
 
 ## Never Do
 
-- NEVER edit a function, class, or method without first running `gitnexus_impact` on it.
-- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis.
-- NEVER rename symbols with find-and-replace — use `gitnexus_rename` which understands the call graph.
-- NEVER commit changes without running `gitnexus_detect_changes()` to check affected scope.
+- NEVER edit a function, class, or method before MCP/CLI impact analysis.
+- NEVER ignore HIGH or CRITICAL risk warnings from impact analysis, and never read `UNKNOWN` as an all-clear — it means the walk could not answer, which is the one verdict that requires confirming by other means.
+- NEVER rename symbols with find-and-replace — use `rename` which understands the call graph.
+- NEVER commit before MCP/CLI graph change analysis.
 
 ## Resources
 
 | Resource | Use for |
-|----------|---------|
-| `gitnexus://repo/Aeostarsinsight/context` | Codebase overview, check index freshness |
-| `gitnexus://repo/Aeostarsinsight/clusters` | All functional areas |
-| `gitnexus://repo/Aeostarsinsight/processes` | All execution flows |
-| `gitnexus://repo/Aeostarsinsight/process/{name}` | Step-by-step execution trace |
+| --- | --- |
+| `gitnexus://repo/aeoplanets/context` | Codebase overview, check index freshness |
+| `gitnexus://repo/aeoplanets/clusters` | All functional areas |
+| `gitnexus://repo/aeoplanets/processes` | All execution flows |
+| `gitnexus://repo/aeoplanets/process/{name}` | Step-by-step execution trace |
 
 ## CLI
 
 | Task | Read this skill file |
-|------|---------------------|
-| Understand architecture / "How does X work?" | `.claude/skills/gitnexus/gitnexus-exploring/SKILL.md` |
-| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus/gitnexus-impact-analysis/SKILL.md` |
-| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus/gitnexus-debugging/SKILL.md` |
-| Rename / extract / split / refactor | `.claude/skills/gitnexus/gitnexus-refactoring/SKILL.md` |
-| Tools, resources, schema reference | `.claude/skills/gitnexus/gitnexus-guide/SKILL.md` |
-| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus/gitnexus-cli/SKILL.md` |
+| --- | --- |
+| Understand architecture / "How does X work?" | `.claude/skills/gitnexus-exploring/SKILL.md` |
+| Blast radius / "What breaks if I change X?" | `.claude/skills/gitnexus-impact-analysis/SKILL.md` |
+| Trace bugs / "Why is X failing?" | `.claude/skills/gitnexus-debugging/SKILL.md` |
+| Rename / extract / split / refactor | `.claude/skills/gitnexus-refactoring/SKILL.md` |
+| Tools, resources, schema reference | `.claude/skills/gitnexus-guide/SKILL.md` |
+| Index, status, clean, wiki CLI commands | `.claude/skills/gitnexus-cli/SKILL.md` |
 
 <!-- gitnexus:end -->
 
@@ -52,6 +53,8 @@ For course/lab work, first read these external Obsidian vault notes in order:
 4. Current incident brief and `~/projects/aeoplanets/03 Lab Runbook.md`.
 
 Course map: `~/projects/aeoplanets/00 Course Home.md`.
+Canonical vault entry: `~/projects/aeoplanets/index.md`; expanded planned retry
+and duplicate-effect exercises: `~/projects/aeoplanets/Idempotency Track.md`.
 Portable entry/runbook: `labs/README.md` and `labs/c01e01/README.md`.
 If the external vault is absent, report that; do not invent progress or overwrite
 learner work. Future sessions must update the ledger/log, preserve hint gating,
@@ -81,7 +84,19 @@ Any agent session that discovers durable project knowledge — verified API beha
 
 - 2026-10-22 Course usability convention: keep generated episode evidence/logs beside its source in `labs/c01e01/` (individually Git-ignored), not a separate hidden `.lab/` tree; Min prefers a single navigable episode folder.
 
+- 2026-11-10 Min requested recurring idempotency exercises; planned scope in `~/projects/aeoplanets/Idempotency Track.md` covers lost responses, concurrent replay, identity/tenant conflicts, retention, crash windows and duplicate effects. C01 planned entitlement episode moves E03→E06; no executable labs renamed or newly verified. Latest learner wait-and-reuse implementation remains unreviewed, not established as unfinished.
+
+- 2026-11-10 C01E02 built and reproduced: `npm run lab:c01e02 -- up|reproduce|verify`; local lost-response proxy + minimal lab HTTP admission wrapper around unchanged real engine. Baseline/in-flight/completed-replay/new-intent/unrelated answer counts 4/4/8/12/4; healthy controls pass, replay verifier intentionally fails. Learner boundary `labs/c01e02/admission.ts`; not production HTTP/auth/billing. Details `docs/11-idempotency-lab-c01e02.md`; vault checkpoint updated to C01E02.
+
+- 2026-11-11 Redis local infrastructure: production `redis` client installed; `compose.yaml` runs loopback-only Redis with AOF persistence, named volume and PING healthcheck; app image verifies client retention. The HTTP idempotency middleware is the first consumer; it stays a convenience cache, never the source of truth. See `docs/12-local-redis.md`.
+
+- 2026-11-11 Isolated manual-rescan adversarial evidence (production middleware/extracted handler + real reservation/engine, fake AI): completed same-key retries persisted 4→8→12 answers, eight concurrent retries created eight jobs but one answer batch; client/build and Redis-write process failures also reproduced. Evidence/boundaries: `labs/c01e02/adversarial-report.md`; no fixes, no full authenticated-app or OS-restart claim.
+
+- 2026-12-03 Manual-rescan single-flight implemented inside `reserveAiJob` (Postgres, after the per-account advisory lock): a live `reserved` row for the same owner+feature+brand raises `AiJobInFlightError` → HTTP 409 `AI_JOB_IN_FLIGHT` with the running job handle; `singleFlight` defaults on whenever `brandId` is set. Idempotency middleware now caches only status < 400 so a 409 cannot poison a key for 24h. Verified: 8 concurrent same-key requests → `202 + 409×7`, answers 4→8, jobs 1→2; replay-after-completion, new-intent, cross-user 403 unchanged. Single-flight is not replay. Open findings: 8 other routes still map in-flight to 500; `RESERVATION_TTL_MS` (1h) bounds the block window; Redis down at boot blocks server start; Redis OOM loses the idempotency record.
+
 ## Project Docs Index
+
+- `docs/12-local-redis.md` — local Redis startup, persistence, safety and packaged app configuration
 
 - `docs/01-architecture-overview.md` — system architecture
 - `docs/02-data-flow-diagram.md` — data flow
@@ -92,3 +107,4 @@ Any agent session that discovers durable project knowledge — verified API beha
 - `docs/08-perplexity-agent-api-probe.md` — measured Perplexity Agent API record: endpoint, request/response schema, usage→TokenUsage mapping, tool-cost semantics, pricing implications
 - `docs/09-fake-ai-stress-mode.md` — FAKE_AI zero-token harness: env knobs, per-feature coverage, what stays real, verification record
 - `docs/10-backend-apprenticeship-lab.md` — course continuity, C01E01 verified lab boundary and setup record
+- `docs/11-idempotency-lab-c01e02.md` — C01E02 lost-response/retry lab verification and scope
